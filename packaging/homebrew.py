@@ -12,6 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "target/homebrew"
 
 
+def normalize_license(info):
+    info.uid = info.gid = info.mtime = 0
+    info.uname = info.gname = ""
+    info.mode = 0o644
+    return info
+
+
 def package(homepage=None, asset_base=None):
     if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
         raise SystemExit("Build on an Apple Silicon Mac.")
@@ -27,6 +34,7 @@ def package(homepage=None, asset_base=None):
             info.size = binary.stat().st_size
             info.mode = 0o755
             tar.addfile(info, src)
+            tar.add(ROOT / "LICENSE", arcname="LICENSE", filter=normalize_license)
     checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
     formula = (ROOT / "packaging/mdev.rb.in").read_text()
     url = f"{asset_base.rstrip('/')}/{archive.name}" if asset_base else archive.as_uri()
