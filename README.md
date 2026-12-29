@@ -19,32 +19,38 @@ inside Apple Container and access to upstream package repositories.
 
 ## Homebrew on Apple Silicon
 
-Clone the source to install through a local Homebrew tap:
+On Apple Silicon with macOS 26+ and Homebrew, install Apple Container
+if you don't already have it. The first command is optional if `container`
+is already on your PATH.
 
 ```sh
-git clone https://github.com/gareth-poole/mdev.git
-cd mdev
-./packaging/install-local.sh
-```
-
-The installer requires Rust, Python 3 and Homebrew on macOS 26+.
-It creates a local-only tap named
-`mdev/local`, installs or reinstalls the binary and runs `brew test`.
-Keep the checkout for future reinstalls. The installed binary includes its
-image definitions and runs from any directory.
-
-```sh
-mdev doctor
-# If the CLI is missing, install Apple Container with brew install container.
+brew install container
+brew tap gareth-poole/mdev https://github.com/gareth-poole/mdev.git
+brew install gareth-poole/mdev/mdev
 container system start
+mdev doctor
 ```
 
-For the quickest setup, run `mdev init` and `mdev start` from a Drupal
-checkout. On first start mdev builds the selected image if it is missing.
-Use `mdev build nginx` to rebuild it explicitly. Image builds use only the
-bundled runtime files. Rebuilding an image does not replace a container.
-To remove the local package, run `brew uninstall mdev/local/mdev` and then
-`brew untap mdev/local`.
+Homebrew builds a checksum-pinned alpha from source with Rust. No separate
+checkout or setup script is required. If you installed the earlier local
+tap, run `brew uninstall mdev/local/mdev` before the new install. This
+removes the old CLI and leaves project containers and databases in place.
+
+From the root of a disposable Drupal checkout with a `web/` docroot:
+
+```sh
+mdev init 8080 nginx --performance
+mdev start
+mdev composer install
+```
+
+The first start builds the selected image if missing. See
+[Existing Drupal project](#existing-drupal-project) for database setup.
+Use `mdev build nginx` to rebuild the image. Rebuilding does not replace
+an existing container. HTTPS is optional and requires mkcert.
+
+For development with Rust installed, run `cargo install --locked --path .`
+from a source checkout. The CLI embeds its runtime files.
 
 ## PHP and database selection
 
@@ -332,3 +338,7 @@ server benchmark restarts the project on every trial.
 The last four layouts keep the remaining files on the guest disk and mount
 any shared dependency directories read-only. They are benchmark fixtures.
 Normal projects still share the entire checkout with the Mac.
+
+## Licence
+
+[MIT](LICENSE) © 2026 Gareth Poole.
