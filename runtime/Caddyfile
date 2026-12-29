@@ -1,0 +1,22 @@
+{
+    admin off
+    auto_https off
+    frankenphp
+}
+
+:8080 {
+    root * /app/web
+    route {
+        @private path_regexp private (?i)(/\.|\.(php[0-9]*|phtml|phar|inc|install|module|profile|theme|engine|twig|yml|sql|sh|bak|ini|log)([./~]|$)|/composer\.(json|lock)$)
+        @front path /index.php
+        handle @front {
+            php_server
+        }
+        handle @private {
+            respond 404
+        }
+        handle {
+            php_server
+        }
+    }
+}

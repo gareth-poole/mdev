@@ -1,0 +1,11 @@
+/target/
+/.serena/
+__pycache__/
+
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+*.sql
+*.sql.gz

@@ -1,0 +1,20 @@
+# Use the upstream native ARM64 build. Keep the vendor's
+# libraries private so the web server continues to use Debian's libraries.
+FROM mysql:@VERSION@ AS mysqlbin
+USER root
+RUN set -eu; mkdir -p /out/opt/mysql-bin /out/usr/bin /out/usr/sbin /out/usr/lib64 /out/usr/share /out/opt/mysql-libs; \
+    cp /usr/bin/mysql /usr/bin/mysqldump /out/usr/bin/; \
+    cp /usr/sbin/mysqld /out/usr/sbin/; \
+    cp -a /usr/lib64/mysql /out/usr/lib64/; \
+    cp -a /usr/share/mysql* /out/usr/share/; \
+    for bin in /usr/bin/mysql /usr/bin/mysqldump /usr/sbin/mysqld; do \
+      ldd "$bin" | while read -r lib arrow path rest; do \
+        case "$lib" in libc.so.*|libpthread.so.*|ld-*|libdl.so.*|libm.so.*|librt.so.*) continue ;; esac; \
+        if [ "$arrow" = '=>' ] && [ -f "$path" ]; then cp -L "$path" "/out/opt/mysql-libs/$lib"; fi; \
+      done; \
+    done; \
+    for exe in /out/usr/bin/mysql /out/usr/bin/mysqldump /out/usr/sbin/mysqld; do \
+      name=${exe##*/}; mv "$exe" "/out/opt/mysql-bin/$name"; \
+      printf '#!/bin/sh\nexport LD_LIBRARY_PATH=/opt/mysql-libs\nexec /opt/mysql-bin/%s "$@"\n' "$name" > "$exe"; \
+      chmod +x "$exe"; \
+    done

@@ -1,0 +1,25 @@
+name: Prepare Homebrew release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check CLI and benchmark harness
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          python3 -B tests/test_benchmark.py
+      - name: Prepare versioned assets for review
+        run: ./packaging/release.sh "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mdev-homebrew-arm64
+          path: target/homebrew/release/
+          if-no-files-found: error

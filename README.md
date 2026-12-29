@@ -1,0 +1,334 @@
+# mdev
+
+Experimental Drupal 11 development on Apple Silicon. One persistent Apple
+container per project defaults to PHP 8.4 and MariaDB 11.8 on Debian 13. The project
+directory is shared read/write at `/app`. The selected server serves `/app/web`.
+Use trusted projects and dumps only. The guest can modify your checkout.
+
+## Alpha status
+
+Try this on a disposable checkout first. The database lives inside the
+project container. Stopping it preserves the database, but removing the
+container deletes it. Export a backup before changing stacks or removing
+containers. Use only for local development.
+
+Nginx has been exercised with Drupal 11 on PHP 8.4 / MariaDB 11.8 and
+PHP 8.5 / MariaDB 12.3. Other database engines are experimental and have
+not passed the same live Drupal checks. First builds need working DNS
+inside Apple Container and access to upstream package repositories.
+
+## Homebrew on Apple Silicon
+
+Clone the source to install through a local Homebrew tap:
+
+```sh
+git clone https://github.com/gareth-poole/mdev.git
+cd mdev
+./packaging/install-local.sh
+```
+
+The installer requires Rust, Python 3 and Homebrew on macOS 26+.
+It creates a local-only tap named
+`mdev/local`, installs or reinstalls the binary and runs `brew test`.
+Keep the checkout for future reinstalls. The installed binary includes its
+image definitions and runs from any directory.
+
+```sh
+mdev doctor
+# If the CLI is missing, install Apple Container with brew install container.
+container system start
+```
+
+For the quickest setup, run `mdev init` and `mdev start` from a Drupal
+checkout. On first start mdev builds the selected image if it is missing.
+Use `mdev build nginx` to rebuild it explicitly. Image builds use only the
+bundled runtime files. Rebuilding an image does not replace a container.
+To remove the local package, run `brew uninstall mdev/local/mdev` and then
+`brew untap mdev/local`.
+
+## PHP and database selection
+
+An existing project without version settings keeps PHP 8.4 and MariaDB 11.8,
+even when a nearby DDEV configuration specifies different versions. Set these
+options before creating a container. Example for a new checkout:
+
+```yaml
+name: example
+port: 8080
+server: nginx
+performance: true
+php_version: "8.5"
+database:
+  type: mariadb
+  version: "12.3"
+```
+
+`mdev init` copies supported `php_version`, `database.type` and
+`database.version` values from `.ddev/config.yaml`. CLI options override them.
+For example, `mdev init 8080 nginx --php 8.4 --database mysql:8.4`.
+Use simple scalars and the nested block above. Inline YAML mappings, anchors
+and override files are not interpreted.
+
+| Type | Accepted versions (default first) | Drupal connection in guest |
+| --- | --- | --- |
+| mariadb | 11.8, 10.11, 11.4, 12.3 | mysql at 127.0.0.1:3306 |
+| mysql | 8.4, 8.0 | mysql at 127.0.0.1:3306 |
+| postgres | 17, 16, 18 | pgsql at 127.0.0.1:5432 |
+| sqlite | 3 | sqlite at /home/dev/db.sqlite |
+
+PHP options are 8.4, 8.3 and 8.5. Check the project's Drupal and Composer
+requirements. Non-default image combinations are experimental. They depend
+on the upstream ARM64 packages or images being available. Alternative builds
+can use Sury PHP, MariaDB, PostgreSQL and official MySQL repositories/images.
+Builds verify the selected versions and PHP driver. Each combination is cached
+separately and runs just one database in the project container. SQLite runs
+without a server. The first build requires network access and extra disk space.
+Use `mdev build` from the project to prebuild its configuration.
+
+Changing YAML does not migrate an existing database. On a mismatch restore the
+old values and run `mdev export-db backup.sql.gz` from the original container.
+Exports require a new filename and support .sql and .sql.gz. Use a separate
+checkout and a different port for the new container. Import a compatible SQL
+dump with `mdev import-db backup.sql.gz`. Import does not drop the database
+first. SQL can change existing data. Do not treat SQL dumps as portable across
+different engines. Existing Drupal settings are never rewritten.
+
+Run `./tests/stack.py 8.5 mariadb:12.3` to check an isolated Nginx project
+on port 18087, including a compressed SQL round trip, restart and PHP check.
+The stopped test project and database are retained. For CLI-only timing run
+`python3 tests/config_cost.py /absolute/path/to/old/mdev` after building the
+release binary. This uses a stub runtime and measures no database queries.
+
+## Performance mode and HTTPS
+
+For a new Drupal project with mkcert installed and trusted locally:
+
+```sh
+mdev init 8080 nginx --performance --https 8443
+mdev start
+mdev composer install
+mdev drush cr
+```
+
+Configure the local database before running Drush. For a fresh install use
+`mdev drush site:install minimal --db-url=mysql://db:db@127.0.0.1/db` on an
+empty local database. Site installation can replace existing tables.
+
+- `init` reads top-level `name`, `docroot` and `webserver_type` values from
+  `.ddev/config.yaml`, and checks Composer requirements and scaffold web root.
+  An explicit server wins. Nginx-FPM maps to nginx and Apache-FPM maps to
+  Apache with mod_php. No DDEV database, settings or add-ons are imported.
+  Only a `web/` document root is supported. PHP and database versions are
+  read once at init, as described below.
+- `--performance` mounts anonymous Linux volumes over `vendor`, `web/core`
+  and `web/sites/default/files/php`. The unmodified host view is available at
+  `/host`. Custom modules, themes, settings and uploads remain live. Generated
+  PHP stays in Linux. The dependency roots must be real directories.
+- `mdev composer` runs in `/host` and refreshes both dependency copies on
+  success. Start and Drush also check composer.json and composer.lock for changes.
+  After switching branches, use `mdev composer install` to install the locked
+  versions. Use `mdev sync` after applying patches on the Mac. Avoid writes
+  to the guest copies, which are replaced on sync. Relative symlinks are
+  preserved and external path repositories are outside the shared tree.
+  Wait for sync to finish before using the site.
+- `--https 8443` keeps HTTP and adds `https://PROJECT.localhost:8443`.
+  The name comes from DDEV or the directory. Use a browser that resolves
+  `*.localhost`. For curl, use `--resolve PROJECT.localhost:8443:127.0.0.1`.
+  Install mkcert with `brew install mkcert` if needed. Trust setup is separate
+  (`mkcert -install` changes trust stores). Only the project's leaf key and
+  certificate directory is mounted read-only. It lives under
+  `~/Library/Application Support/mdev/tls/`. Do not share private keys.
+- Choose these options before the first start. Legacy configurations continue
+  using the shared filesystem and HTTP. Use a separate checkout to try new
+  options without changing a current site's container or database.
+
+After the smoke test, `./tests/performance.py` checks Nginx, Drupal installation,
+Composer, manual patches, live modules and TLS after restart on 18086 and 18443.
+The test stops the project and retains its checkout, container and volumes.
+
+## Prepare a Homebrew release locally
+
+Run `./packaging/release.sh https://github.com/gareth-poole/mdev` with the intended
+source repository URL. It takes the version from Cargo.toml, builds the arm64
+archive, verifies its checksum, checks the binary signature and exercises
+the extracted CLI. The archive, SHA256SUMS and Formula/mdev.rb are staged in
+`target/homebrew/release/`. The formula expects a future release tag
+`v<VERSION>`. The local installer uses a separate file URL.
+
+The manually triggered Homebrew workflow runs tests and prepares the same
+files as a review artifact. Neither path publishes a GitHub release, creates
+a tap, pushes a commit or changes repository visibility. Before distribution,
+verify the version, URLs and a clean Homebrew install against the actual tap.
+The package has no Developer ID notarization.
+
+## First run
+
+Install [Apple Container](https://github.com/apple/container/releases) and Rust
+with Cargo. From this repository, run the full smoke test with an unused port:
+
+```sh
+./tests/smoke.sh 18080
+```
+
+This starts Apple Container, builds the CLI and image, creates a fresh Drupal
+site under `target/`, imports a compressed test table, restarts the container,
+checks the database and login page, then stops the site. It needs network access.
+The printed directory and container remain available for inspection.
+
+## Existing Drupal project
+
+Build once from the mdev checkout (skip the build if you ran the smoke test):
+
+```sh
+container system start
+cargo build --release --locked
+export PATH="$PWD/target/release:$PATH"
+```
+
+From your Drupal project root with a Composer-managed `web/` docroot:
+
+```sh
+mdev init 8080
+mdev start
+mdev composer install
+mdev status
+```
+
+If your existing Drupal project has an active include for
+`web/sites/default/settings.local.php` and that file is absent, run
+`mdev drupal-settings` once. It creates a local connection for mdev and a
+fallback hash salt, without editing settings.php or importing data. Keep
+settings.local.php ignored by Git. Check the result with
+`mdev drush status --fields=db-status,bootstrap` after importing your dump.
+DDEV-specific service overrides are not loaded by this command.
+
+For the default MariaDB setup, configure Drupal’s MySQL driver at `127.0.0.1:3306` inside
+the guest. Database, username and password are all `db`. By default HTTP is
+published on the Mac at <http://127.0.0.1:8080>. For a fresh database,
+`mdev import-db /path/to/dump.sql.gz` streams SQL into db. Plain .sql works too.
+Imports can overwrite tables and a failed import can leave partial changes.
+Run `mdev drush cr` using project-local Drush, or `mdev shell` for Bash.
+
+## Web server selection
+
+Apache with mod_php is the default. To build an alternative from this checkout:
+
+```sh
+container build --target nginx -t mdev-drupal:nginx-v3 runtime
+container build --target frankenphp -t mdev-drupal:frankenphp-v2 runtime
+```
+
+In a new project, use `mdev init 8080 nginx` for Nginx with PHP-FPM or
+`mdev init 8080 frankenphp` for Caddy with FrankenPHP in classic mode.
+Both are experimental Drupal front-controller configurations. They do not
+interpret .htaccess rules. Use Drush for installation and database updates.
+
+## Lifecycle and limitations
+
+- `.mdev.yaml` requires `port: 8080` (or another port) and accepts an optional
+  `server: apache`, `server: nginx` or `server: frankenphp` line. Optional keys are
+  `name`, `performance` (true/false) and `https` (port). Choose before first start. Existing containers retain their original port and image.
+- `mdev stop` keeps database files in the container's writable layer. Removing
+  the container destroys that database. Back up before removal. Use `mdev status`
+  to find the ID for `container logs ID` or `container delete ID` after stopping.
+- IDs derive from the absolute project path using Rust's default hasher.
+  Moving the checkout or changing Rust versions may change the ID.
+- No HTTPS, automatic DNS, Craft support, or DDEV parity yet.
+
+## Offline checks
+
+```sh
+cargo test --offline
+cargo clippy --offline --all-targets -- -D warnings
+```
+
+These use a fake container executable to test command dispatch, arguments,
+input streaming and lifecycle transitions. Only the smoke test runs Drupal.
+
+## Compare with DDEV on OrbStack
+
+After a successful smoke test, run `./tests/benchmark.py` from the repository
+root in Terminal with Python 3, DDEV and OrbStack installed. Keep the Mac on
+power and other workloads quiet. Leave port 18081 free. DDEV selects an available port on each start.
+
+The script starts both engines and selects the OrbStack Docker endpoint for
+its subprocesses. It copies the newest smoke site's code and dependencies into
+two new projects under `target/mdevbench-*`, excluding the installed settings
+and uploaded files. Each gets its own minimal Drupal install. PHP 8.4 and
+MariaDB 11.8 are targeted on both sides. DDEV uses its usual web stack and
+global performance mode. This measures the two workflows as configured,
+including CLI overhead and different web servers.
+
+Five rounds rotate execution order, with one test project active at a time.
+The initial build, installation and warmup are excluded. Timings include:
+
+- Project start through a verified login response with engines already running.
+- A Drush cache rebuild followed by the first login request.
+- Ten repeated and ten unique-query login requests per round. These use direct
+  localhost HTTP without router or TLS. Unique URLs can still hit internal caches.
+- Composer install with an existing vendor directory and unchanged lockfile.
+- A compressed 50,000-row synthetic SQL import replacing just the test table,
+  followed by a row count check outside the timed operation.
+
+The table reports median milliseconds. A negative percentage means mdev took
+less time. Raw samples are in `target/benchmark.json` after success and in
+the run directory's `results.json` after each completed trial. The two projects
+stop but retain their directories and databases. Both engines stay running.
+This test excludes memory use, cold downloads, and real project workloads.
+Run `python3 -B tests/test_benchmark.py` to test the harness without the engines.
+
+### Compare PHP and MariaDB versions
+
+After the smoke test, run `./tests/benchmark.py --stacks` with ports 18081
+and 18082 free. Both sites use Nginx and mdev performance mode on Apple
+Container. The script checks PHP and MariaDB through Drush before timing
+8.4 with 11.8 against 8.5 with 12.3. It uses the same five rounds described
+above and saves versions and samples in `target/stacks.json`. Composer timing
+includes refreshing guest dependencies. The comparison measures both upgrades
+together and cannot attribute a change to either one alone.
+
+If the builder is offline and the original images are still installed, run
+`./tests/benchmark.py --stacks --cached`. This requires `mdev-drupal:nginx`
+and `mdev-drupal:nginx-v3-php8.5-mariadb12.3` locally and skips image builds.
+The older baseline predates the larger FastCGI buffers and patch utility.
+Treat these timings as a comparison of the two installed images.
+
+### Four-way web server comparison
+
+```sh
+./tests/benchmark.py --servers
+```
+
+This builds all three image targets before timing. Use `--servers --skip-build`
+to reuse existing images. Apache, Nginx and FrankenPHP use ports 18081,
+18083 and 18084 respectively. DDEV uses a dynamic port. The raw report goes to
+`target/servers.json`, leaving the two-way report untouched. The combined
+cache rebuild and first HTTP time is calculated for each trial before taking
+the median. FrankenPHP uses its upstream thread-safe PHP build and Composer
+from the Composer image. Debian packages supply PHP and Composer on Apache
+and Nginx. Treat the results as stack comparisons, especially for CLI tasks.
+
+## Filesystem benchmark
+
+Run `mdev build nginx` once, then `./tests/filesystem.py` after the smoke test.
+The script reuses port 18085 sequentially. It creates independent sites from
+the smoke project's code, verifies filesystem device IDs, warms PHP-FPM,
+then runs five rebuild cycles per layout. Each cycle checks the login form and
+times two directory scans including CLI overhead. Setup and copying are excluded.
+The script removes its own benchmark containers and retains the fixture copies
+and partial samples under `target/fsbench-*/`. The completed report is
+`target/filesystem.json`. This tests a running development site, whereas the
+server benchmark restarts the project on every trial.
+
+| Report key | Files shared from the Mac |
+| --- | --- |
+| shared | Whole project |
+| guest PHP | Whole project except Drupal's generated PHP storage |
+| both shared | Only vendor and web/core |
+| shared core | Only web/core |
+| shared vendor | Only vendor |
+| guest | None of the live site |
+
+The last four layouts keep the remaining files on the guest disk and mount
+any shared dependency directories read-only. They are benchmark fixtures.
+Normal projects still share the entire checkout with the Mac.
