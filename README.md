@@ -31,10 +31,19 @@ container system start
 mdev doctor
 ```
 
-Homebrew builds a checksum-pinned alpha from source with Rust. No separate
-checkout or setup script is required. If you installed the earlier local
-tap, run `brew uninstall mdev/local/mdev` before the new install. This
-removes the old CLI and leaves project containers and databases in place.
+Homebrew downloads the precompiled Apple Silicon CLI from
+[GitHub Releases](https://github.com/gareth-poole/mdev/releases) and checks
+its SHA-256. You do not need Rust, a checkout or a setup script. The tap
+tracks alpha releases. The CLI bundles image definitions. Building a missing
+container image still needs network access.
+
+If you installed the old local tap, run `brew uninstall mdev/local/mdev`
+after tapping the public repository and before installing the new formula.
+This removes the old CLI and leaves project containers and databases in place.
+If you already use the public tap, run `brew update` and then
+`brew upgrade gareth-poole/mdev/mdev`.
+
+To check the installation, run `brew test gareth-poole/mdev/mdev`.
 
 From the root of a disposable Drupal checkout with a `web/` docroot:
 
