@@ -1,17 +1,16 @@
 class Mdev < Formula
   desc "Run isolated Drupal development sites on Apple Silicon"
   homepage "https://github.com/gareth-poole/mdev"
-  url "https://github.com/gareth-poole/mdev/archive/f3a8b377953d2e99368eafcd5197dad75543e0c4e2b86668e02a6ad56f0b1b86.tar.gz"
-  version "0.3.1-alpha.1"
-  sha256 "6e0b332e9a58d54597416a4bc14712624b7ad9099e2320ea85fb18eed22e1d9d"
+  url "https://github.com/gareth-poole/mdev/releases/download/v0.3.1-alpha.2/mdev-0.3.1-alpha.2-arm64-macos.tar.gz"
+  version "0.3.1-alpha.2"
+  sha256 "161b5a9325c5f2934f31e34060d26db67fc8ca791a74f8cf4123b5e1934519f5"
   license "MIT"
 
-  depends_on "rust" => :build
   depends_on arch: :arm64
   depends_on macos: :tahoe
 
   def install
-    system "cargo", "install", *std_cargo_args, "--offline"
+    bin.install "mdev"
   end
 
   def caveats
