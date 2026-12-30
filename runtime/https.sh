@@ -10,10 +10,10 @@ case "$MDEV_SERVER" in
     ;;
   apache)
     a2enmod ssl
-    cat > /etc/apache2/sites-enabled/mdev-https.conf <<'CONF'
+    cat > /etc/apache2/sites-enabled/mdev-https.conf <<CONF
 Listen 8443
 <VirtualHost *:8443>
-  DocumentRoot /app/web
+  DocumentRoot /app/${MDEV_DOCROOT:-web}
   SSLEngine on
   SSLCertificateFile /mdev-tls/site.pem
   SSLCertificateKeyFile /mdev-tls/key.pem

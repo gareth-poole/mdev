@@ -6,8 +6,8 @@ use std::{
     path::Path,
 };
 
-pub fn settings(root: &Path, engine: Engine) -> Result<()> {
-    let dir = root.join("web/sites/default").canonicalize()?;
+pub fn settings(root: &Path, docroot: &str, engine: Engine) -> Result<()> {
+    let dir = root.join(docroot).join("sites/default").canonicalize()?;
     if !dir.starts_with(root) {
         return Err("Drupal settings directory points outside the project".into());
     }
@@ -17,9 +17,10 @@ pub fn settings(root: &Path, engine: Engine) -> Result<()> {
         (line.starts_with("include") || line.starts_with("require"))
             && line.contains("settings.local.php")
     }) {
-        return Err(
-            "No active settings.local.php include found in web/sites/default/settings.php".into(),
-        );
+        return Err(format!(
+            "No active settings.local.php include found in {docroot}/sites/default/settings.php"
+        )
+        .into());
     }
     let path = dir.join("settings.local.php");
     let mut random = [0u8; 32];

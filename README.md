@@ -2,7 +2,7 @@
 
 Experimental Drupal 11 development on Apple Silicon. One persistent Apple
 container per project defaults to PHP 8.4 and MariaDB 11.8 on Debian 13. The project
-directory is shared read/write at `/app`. The selected server serves `/app/web`.
+directory is shared read/write at `/app`. The default document root is `/app/web`.
 Use trusted projects and dumps only. The guest can modify your checkout.
 
 ## Alpha status
@@ -60,6 +60,26 @@ an existing container. HTTPS is optional and requires mkcert.
 
 For development with Rust installed, run `cargo install --locked --path .`
 from a source checkout. The CLI embeds its runtime files.
+
+## Document root
+
+For Drupal projects that serve `public/index.php`, run this from the project root:
+
+```sh
+mdev init 8080 nginx --docroot public --performance --https 8443
+```
+
+`mdev init` accepts `--docroot public` or `--docroot=public`. Without a flag,
+it reads DDEV's `docroot`, then Composer's `extra.drupal-scaffold.locations.web-root`,
+then defaults to `web`. The detected or explicit value is saved in
+`.mdev.yaml` as `docroot: public`. Use a single real subdirectory, such as
+`web`, `public` or `htdocs`. The project root, symlinks and nested paths are
+unsupported. Match the directory where Composer scaffolds Drupal. This option
+does not move files or change composer.json.
+
+Set the directory before the first start. Existing configurations without
+`docroot` keep using `web`. For an existing container, restore its original
+configuration or use a separate checkout and port.
 
 ## PHP and database selection
 
@@ -133,10 +153,9 @@ empty local database. Site installation can replace existing tables.
   `.ddev/config.yaml`, and checks Composer requirements and scaffold web root.
   An explicit server wins. Nginx-FPM maps to nginx and Apache-FPM maps to
   Apache with mod_php. No DDEV database, settings or add-ons are imported.
-  Only a `web/` document root is supported. PHP and database versions are
-  read once at init, as described below.
-- `--performance` mounts anonymous Linux volumes over `vendor`, `web/core`
-  and `web/sites/default/files/php`. The unmodified host view is available at
+  The document root and versions are read once at init.
+- `--performance` mounts anonymous Linux volumes over `vendor`, `<docroot>/core`
+  and `<docroot>/sites/default/files/php`. The unmodified host view is available at
   `/host`. Custom modules, themes, settings and uploads remain live. Generated
   PHP stays in Linux. The dependency roots must be real directories.
 - `mdev composer` runs in `/host` and refreshes both dependency copies on
@@ -204,7 +223,7 @@ cargo build --release --locked
 export PATH="$PWD/target/release:$PATH"
 ```
 
-From your Drupal project root with a Composer-managed `web/` docroot:
+From your Composer-managed Drupal project root:
 
 ```sh
 mdev init 8080
@@ -214,7 +233,7 @@ mdev status
 ```
 
 If your existing Drupal project has an active include for
-`web/sites/default/settings.local.php` and that file is absent, run
+`<docroot>/sites/default/settings.local.php` and that file is absent, run
 `mdev drupal-settings` once. It creates a local connection for mdev and a
 fallback hash salt, without editing settings.php or importing data. Keep
 settings.local.php ignored by Git. Check the result with

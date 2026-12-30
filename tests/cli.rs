@@ -133,5 +133,32 @@ esac
     let log = fs::read_to_string(dir.join("log")).unwrap();
     assert!(!log.contains("build\n--target"));
     assert!(log.contains("127.0.0.1:9090:80\nmdev-drupal:nginx\n"));
+    for file in ["id", "running", ".mdev.yaml", "log", "cached"] {
+        fs::remove_file(dir.join(file)).unwrap();
+    }
+    invoke(
+        &[
+            "init",
+            "9090",
+            "nginx",
+            "--docroot",
+            "public",
+            "--performance",
+        ],
+        true,
+    );
+    invoke(&["start"], false); // Fake container still reports the original options.
+    let log = fs::read_to_string(dir.join("log")).unwrap();
+    for expected in [
+        "MDEV_DOCROOT=public",
+        "MDEV_OPTIONS=true-0-public",
+        "/app/public/core",
+        "/app/public/sites/default/files/php",
+        "set_docroot /etc/nginx",
+    ] {
+        assert!(log.contains(expected), "{expected}");
+    }
+    assert!(dir.join("public/core").is_dir());
+    assert!(!dir.join("web").exists());
     fs::remove_dir_all(dir).unwrap();
 }

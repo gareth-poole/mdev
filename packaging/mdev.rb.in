@@ -25,7 +25,7 @@ class Mdev < Formula
 
   test do
     assert_equal "mdev #{version}", shell_output("#{bin}/mdev --version").strip
-    system bin/"mdev", "init", "18080", "nginx"
-    assert_equal "port: 18080\nserver: nginx\n", (testpath/".mdev.yaml").read
+    system bin/"mdev", "init", "18080", "nginx", "--docroot", "public"
+    assert_equal "port: 18080\nserver: nginx\ndocroot: public\n", (testpath/".mdev.yaml").read
   end
 end

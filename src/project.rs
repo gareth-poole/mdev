@@ -10,6 +10,7 @@ use std::{
 pub struct Project {
     pub stack: Stack,
     pub root: PathBuf,
+    pub docroot: String,
     pub server: Server,
     pub port: u16,
     pub performance: bool,
@@ -87,7 +88,7 @@ fn fields(text: &str, ddev: bool) -> Result<std::collections::HashMap<&str, &str
             (true, true, "type" | "version") => k,
             (false, _, "php_version") => k,
             _ if ddev => continue,
-            (false, _, "port" | "server" | "performance" | "https" | "name") => k,
+            (false, _, "port" | "server" | "performance" | "https" | "name" | "docroot") => k,
             _ => return Err(format!("Unexpected setting: {k}").into()),
         };
         let val = v.trim();
@@ -126,6 +127,23 @@ fn composer(key: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+fn docroot(root: &Path, raw: &str) -> Result<String> {
+    let dir = raw.strip_prefix("./").unwrap_or(raw).trim_end_matches('/');
+    if !dir.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        || !dir
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+        || dir.eq_ignore_ascii_case("vendor")
+    {
+        return Err("Use a single project subdirectory for docroot, e.g. public or web".into());
+    }
+    let path = root.join(dir);
+    if path.is_symlink() || (path.exists() && !path.is_dir()) {
+        return Err(format!("Document root {dir} must be a real directory").into());
+    }
+    Ok(dir.to_owned())
+}
+
 pub fn init(args: &[String]) -> Result<()> {
     let root = env::current_dir()?;
     let config = match fs::read_to_string(".ddev/config.yaml") {
@@ -136,10 +154,15 @@ pub fn init(args: &[String]) -> Result<()> {
     let mut versions = fields(&config, true)?;
     let mut performance = false;
     let mut https = None;
+    let mut requested = None;
     let mut positional = vec![];
     let mut iter = args.iter().map(String::as_str);
     while let Some(arg) = iter.next() {
         match arg {
+            "--docroot" => requested = Some(iter.next().ok_or("Usage: --docroot DIR")?.to_owned()),
+            _ if arg.starts_with("--docroot=") => {
+                requested = Some(arg["--docroot=".len()..].to_owned())
+            }
             "--php" => {
                 versions.insert("php_version", iter.next().ok_or("Usage: --php VERSION")?);
             }
@@ -155,7 +178,7 @@ pub fn init(args: &[String]) -> Result<()> {
             "--https" => https = Some(port(iter.next().ok_or("Usage: --https PORT")?)?),
             _ if arg.starts_with('-') || positional.len() >= 2 => {
                 return Err(
-                    "Usage: mdev init [port] [server] [--performance] [--https PORT]".into(),
+                    "Usage: mdev init [port] [server] [--docroot DIR] [--performance] [--https PORT]".into(),
                 );
             }
             _ => positional.push(arg),
@@ -175,12 +198,12 @@ pub fn init(args: &[String]) -> Result<()> {
         .map(|s| slug(&s))
         .unwrap_or_else(|| default_name(&root));
     let mut contents = format!("port: {n}\nserver: {}\n", backend.name);
-    if let Some(dir) =
-        ddev(&config, "docroot").or_else(|| composer("extra.drupal-scaffold.locations.web-root"))
-        && dir.trim_end_matches('/') != "web"
-        && dir.trim_end_matches('/') != "./web"
-    {
-        return Err(format!("Detected document root {dir}. This runtime requires web/.").into());
+    let selected = requested
+        .or_else(|| ddev(&config, "docroot"))
+        .or_else(|| composer("extra.drupal-scaffold.locations.web-root"));
+    let dir = docroot(&root, selected.as_deref().unwrap_or("web"))?;
+    if selected.is_some() {
+        contents.push_str(&format!("docroot: {dir}\n"));
     }
     if root.join("composer.json").exists() {
         let req = Command::new("/usr/bin/plutil")
@@ -188,7 +211,7 @@ pub fn init(args: &[String]) -> Result<()> {
             .output()?;
         let packages = String::from_utf8_lossy(&req.stdout);
         if packages.contains("drupal/core") || packages.contains("drupal\\/core") {
-            println!("Detected Drupal (web/).");
+            println!("Detected Drupal ({dir}/).");
         } else if packages.contains("craftcms") {
             return Err("Craft CMS detected. This release supports Drupal only.".into());
         }
@@ -231,6 +254,7 @@ pub fn load(dir: &Path) -> Result<Project> {
     Ok(Project {
         stack: stack(&fields)?,
         root: root.to_owned(),
+        docroot: docroot(root, fields.get("docroot").unwrap_or(&"web"))?,
         port: http,
         https,
         name: fields

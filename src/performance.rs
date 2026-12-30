@@ -1,8 +1,12 @@
 use super::{Result, container, run};
 use std::{fs, path::Path, process::Command};
 
-pub fn mounts(cmd: &mut Command, root: &Path) -> Result<()> {
-    for dir in ["vendor", "web/core", "web/sites/default/files/php"] {
+pub fn mounts(cmd: &mut Command, root: &Path, docroot: &str) -> Result<()> {
+    for dir in [
+        "vendor",
+        &format!("{docroot}/core"),
+        &format!("{docroot}/sites/default/files/php"),
+    ] {
         let path = root.join(dir);
         let mut parent = root.to_owned();
         for part in Path::new(dir) {

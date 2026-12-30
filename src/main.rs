@@ -49,6 +49,7 @@ const HELP: &str = "mdev • Drupal 11 on Apple Container
   doctor               Check Apple Container and its service
   build [server]       Build project image (default apache outside a project)
   init [port] [server] Set port and apache (default), nginx or frankenphp
+  --docroot DIR        With init, set the Drupal document root (default web)
   --php VERSION        Select PHP on init (8.3, 8.4, 8.5)
   --database TYPE:VER  Select MariaDB, MySQL, PostgreSQL or SQLite on init
   --performance        With init, mirror dependencies onto Linux storage
@@ -111,6 +112,11 @@ fn start(id: &str, p: &project::Project) -> Result<()> {
     let port = p.port;
     let root = &p.root;
     let options = format!("{}-{}", p.performance, p.https.unwrap_or_default());
+    let options = if p.docroot == "web" {
+        options
+    } else {
+        format!("{options}-{}", p.docroot)
+    };
     let certs = p.https.map(|_| https::certs(id, p)).transpose()?;
     if !listed(id, false)? {
         if listed(id, true)? {
@@ -128,13 +134,15 @@ fn start(id: &str, p: &project::Project) -> Result<()> {
                 &format!("MDEV_PORT={port}"),
                 "--env",
                 &format!("MDEV_OPTIONS={options}"),
+                "--env",
+                &format!("MDEV_DOCROOT={}", p.docroot),
                 "--volume",
                 &format!("{}:/app", root.display()),
                 "--publish",
                 &format!("127.0.0.1:{port}:{}", backend.port),
             ]);
             if p.performance {
-                performance::mounts(&mut cmd, root)?;
+                performance::mounts(&mut cmd, root, &p.docroot)?;
             }
             if let (Some(t), Some(dir)) = (p.https, certs) {
                 cmd.args([
@@ -145,8 +153,17 @@ fn start(id: &str, p: &project::Project) -> Result<()> {
                 ]);
             }
             cmd.arg(image);
-            if p.https.is_some() {
-                cmd.args(["bash", "-c", include_str!("../runtime/https.sh")]);
+            if p.docroot != "web" || p.https.is_some() {
+                let mut script = String::new();
+                if p.docroot != "web" {
+                    script.push_str(include_str!("../runtime/docroot.sh"));
+                }
+                if p.https.is_some() {
+                    script.push_str(include_str!("../runtime/https.sh"));
+                } else {
+                    script.push_str("exec /bin/bash /usr/local/bin/mdev-boot");
+                }
+                cmd.args(["bash", "-c", &script]);
             }
             run(&mut cmd)?;
         }
@@ -279,7 +296,7 @@ fn cli() -> Result<()> {
     root.hash(&mut hash);
     let id = format!("mdev-{:016x}", hash.finish());
     match action {
-        "drupal-settings" => drupal::settings(root, p.stack.engine),
+        "drupal-settings" => drupal::settings(root, &p.docroot, p.stack.engine),
         "start" => start(&id, &p),
         "sync" if p.performance => performance::sync(&id, true),
         "sync" => Err("This project already shares the full checkout.".into()),
