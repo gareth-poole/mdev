@@ -1,9 +1,9 @@
 class Mdev < Formula
   desc "Run isolated Drupal development sites on Apple Silicon"
   homepage "https://github.com/gareth-poole/mdev"
-  url "https://github.com/gareth-poole/mdev/releases/download/v0.3.1-alpha.2/mdev-0.3.1-alpha.2-arm64-macos.tar.gz"
-  version "0.3.1-alpha.2"
-  sha256 "161b5a9325c5f2934f31e34060d26db67fc8ca791a74f8cf4123b5e1934519f5"
+  url "https://github.com/gareth-poole/mdev/releases/download/v0.3.1-alpha.3/mdev-0.3.1-alpha.3-arm64-macos.tar.gz"
+  version "0.3.1-alpha.3"
+  sha256 "c632e9787a7869c5ddda50d803cc07e7d6dd41bb854ed3e7ce7a9b04007a5a02"
   license "MIT"
 
   depends_on arch: :arm64
@@ -25,7 +25,7 @@ class Mdev < Formula
 
   test do
     assert_equal "mdev #{version}", shell_output("#{bin}/mdev --version").strip
-    system bin/"mdev", "init", "18080", "nginx"
-    assert_equal "port: 18080\nserver: nginx\n", (testpath/".mdev.yaml").read
+    system bin/"mdev", "init", "18080", "nginx", "--docroot", "public"
+    assert_equal "port: 18080\nserver: nginx\ndocroot: public\n", (testpath/".mdev.yaml").read
   end
 end
