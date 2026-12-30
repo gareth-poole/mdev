@@ -1,25 +1,64 @@
-name: Prepare Homebrew release
+name: Homebrew release
 on:
   workflow_dispatch:
+  push:
+    tags: ['v*']
 permissions:
   contents: read
+concurrency: mdev-homebrew-release
+
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: macos-26
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - name: Clone the exact public revision
+        run: |
+          git clone "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git checkout --detach "$GITHUB_SHA"
       - name: Check CLI and benchmark harness
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
           python3 -B tests/test_benchmark.py
-      - name: Prepare versioned assets for review
+      - name: Prepare and verify versioned assets
         run: ./packaging/release.sh "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: mdev-homebrew-arm64
           path: target/homebrew/release/
           if-no-files-found: error
+      - name: Publish release and update the tap
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cargo metadata --locked --no-deps --format-version=1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          out=target/homebrew/release
+          asset=mdev-$version-arm64-macos.tar.gz
+          flags=()
+          if [[ "$version" == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "mdev $version" \
+            --generate-notes "${flags[@]}" "$out/$asset" "$out/SHA256SUMS"
+          mkdir "$RUNNER_TEMP/verified"
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/verified"
+          (cd "$RUNNER_TEMP/verified" && shasum -a 256 -c SHA256SUMS)
+          cmp "$out/$asset" "$RUNNER_TEMP/verified/$asset"
+          cp "$out/Formula/mdev.rb" Formula/mdev.rb
+          git add Formula/mdev.rb
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Install mdev $version from GitHub Releases"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
+      - name: Test public Homebrew installation
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          brew tap gareth-poole/mdev https://github.com/gareth-poole/mdev.git
+          brew install gareth-poole/mdev/mdev
+          brew test gareth-poole/mdev/mdev
+          test "$(mdev --version)" = "mdev ${GITHUB_REF_NAME#v}"

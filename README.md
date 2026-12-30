@@ -161,11 +161,15 @@ the extracted CLI. The archive, SHA256SUMS and Formula/mdev.rb are staged in
 `target/homebrew/release/`. The formula expects a future release tag
 `v<VERSION>`. The local installer uses a separate file URL.
 
-The manually triggered Homebrew workflow runs tests and prepares the same
-files as a review artifact. Neither path publishes a GitHub release, creates
-a tap, pushes a commit or changes repository visibility. Before distribution,
-verify the version, URLs and a clean Homebrew install against the actual tap.
-The package has no Developer ID notarization.
+Manual workflow runs only upload review artifacts. To publish, update the
+version in Cargo.toml and Cargo.lock, push the tested commit to main and
+push a matching lightweight tag (`v` followed by the exact Cargo version).
+The tag must point at the tip of main. The workflow builds on Apple Silicon,
+marks prerelease versions as such, publishes the archive and SHA256SUMS,
+verifies the download, then commits the generated formula to main and tests
+the tap. If main advances during the build the push can fail. In that case
+verify the release checksum and apply the generated formula to main manually.
+The binary is ad hoc signed without Developer ID notarization.
 
 ## First run
 
