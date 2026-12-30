@@ -1,9 +1,9 @@
 class Mdev < Formula
   desc "Run isolated Drupal development sites on Apple Silicon"
   homepage "https://github.com/gareth-poole/mdev"
-  url "https://github.com/gareth-poole/mdev/releases/download/v0.3.1-alpha.4/mdev-0.3.1-alpha.4-arm64-macos.tar.gz"
-  version "0.3.1-alpha.4"
-  sha256 "3949b8e7e1834f8737f32ec5ecdddf64255cb89b4bcbb05b5366b87e4af782ab"
+  url "https://github.com/gareth-poole/mdev/releases/download/v0.3.1-alpha.5/mdev-0.3.1-alpha.5-arm64-macos.tar.gz"
+  version "0.3.1-alpha.5"
+  sha256 "5028c3c6a795f4cf424cffebc08aa68c9311a9594d1e90916c9efe8c696c5e2d"
   license "MIT"
 
   depends_on arch: :arm64
