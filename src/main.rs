@@ -1,5 +1,6 @@
 mod drupal;
 mod https;
+mod migrate;
 mod performance;
 mod project;
 mod runtime;
@@ -52,6 +53,7 @@ const HELP: &str = "mdev • Drupal 11 on Apple Container
   --docroot DIR        With init, set the Drupal document root (default web)
   --php VERSION        Select PHP on init (8.3, 8.4, 8.5)
   --database TYPE:VER  Select MariaDB, MySQL, PostgreSQL or SQLite on init
+  --no-settings        Skip Drupal settings integration during init
   --performance        With init, mirror dependencies onto Linux storage
   --https PORT         With init, enable HTTPS via mkcert
   drupal-settings      Create local database settings for an existing Drupal project
@@ -61,6 +63,7 @@ const HELP: &str = "mdev • Drupal 11 on Apple Container
   shell                Open Bash
   composer [args...]   Run Composer
   drush [args...]      Run project Drush
+  migrate ddev         Copy DDEV into an empty running mdev MySQL/MariaDB database
   import-db FILE       Load .sql or .sql.gz into db (can overwrite data)
   export-db FILE       Write a new .sql or .sql.gz dump";
 
@@ -210,7 +213,8 @@ fn start(id: &str, p: &project::Project) -> Result<()> {
             if let Some(t) = p.https {
                 println!("https://{}.localhost:{t}", p.name);
             }
-            println!("{id} ready at http://127.0.0.1:{port}");
+            println!("{id} services running at http://127.0.0.1:{port}");
+            drupal::check(p, id);
             return Ok(());
         }
         thread::sleep(Duration::from_secs(1));
@@ -287,6 +291,7 @@ fn cli() -> Result<()> {
         "init" => return project::init(rest),
         "drupal-settings" | "sync" | "start" | "stop" | "status" | "shell" if rest.is_empty() => (),
         "composer" | "drush" => (),
+        "migrate" if rest == ["ddev"] => (),
         "import-db" | "export-db" if rest.len() == 1 => (),
         _ => return Err(HELP.into()),
     }
@@ -298,6 +303,7 @@ fn cli() -> Result<()> {
     match action {
         "drupal-settings" => drupal::settings(root, &p.docroot, p.stack.engine),
         "start" => start(&id, &p),
+        "migrate" => migrate::ddev(&id, &p),
         "sync" if p.performance => performance::sync(&id, true),
         "sync" => Err("This project already shares the full checkout.".into()),
         "stop" => run(&mut container(&["stop", &id])),

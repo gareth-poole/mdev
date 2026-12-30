@@ -126,7 +126,7 @@ Exports require a new filename and support .sql and .sql.gz. Use a separate
 checkout and a different port for the new container. Import a compatible SQL
 dump with `mdev import-db backup.sql.gz`. Import does not drop the database
 first. SQL can change existing data. Do not treat SQL dumps as portable across
-different engines. Existing Drupal settings are never rewritten.
+different engines. Imports do not modify Drupal settings.
 
 Run `./tests/stack.py 8.5 mariadb:12.3` to check an isolated Nginx project
 on port 18087, including a compressed SQL round trip, restart and PHP check.
@@ -232,13 +232,36 @@ mdev composer install
 mdev status
 ```
 
-If your existing Drupal project has an active include for
-`<docroot>/sites/default/settings.local.php` and that file is absent, run
-`mdev drupal-settings` once. It creates a local connection for mdev and a
-fallback hash salt, without editing settings.php or importing data. Keep
-settings.local.php ignored by Git. Check the result with
-`mdev drush status --fields=db-status,bootstrap` after importing your dump.
-DDEV-specific service overrides are not loaded by this command.
+By default, `mdev init` creates a missing `settings.local.php` when
+`<docroot>/sites/default/settings.php` includes it. For DDEV checkouts
+that reference `settings.ddev.php` without a local include, it also appends
+an mdev-only include to settings.php when possible. Review that Git diff.
+Existing local settings are preserved. Keep the generated file out of Git.
+Use `mdev init --no-settings` to skip both changes. For an already configured
+project with a local include, run `mdev drupal-settings` to generate the file.
+
+Startup checks the homepage over HTTPS when enabled, otherwise HTTP.
+It reports redirects without following them and warns about Drupal installer
+redirects and HTTP errors. These are advisory so a fresh site can still be
+installed. For a failed or redirected Drupal homepage, mdev checks whether
+the local MySQL or MariaDB database has tables.
+
+### Copy a DDEV database
+
+With the same project running in DDEV and mdev on different ports, run:
+
+```sh
+mdev migrate ddev
+mdev drush cr
+mdev drush status --fields=db-status,bootstrap
+```
+
+This copies DDEV's default database only. Use matching MariaDB or MySQL
+engines. The command checks for an empty destination before export and again
+before import. It skips DDEV hooks, checks the private temporary gzip export,
+and removes it after the attempt. Keep other writers stopped during migration.
+Failed imports can leave partial tables. Inspect them before retrying.
+The command does not start or stop DDEV, copy uploads or change DDEV services.
 
 For the default MariaDB setup, configure Drupal’s MySQL driver at `127.0.0.1:3306` inside
 the guest. Database, username and password are all `db`. By default HTTP is

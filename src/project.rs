@@ -54,7 +54,7 @@ fn ddev(text: &str, key: &str) -> Option<String> {
 
 // mdev only accepts scalar settings and one nested database mapping.
 // In DDEV files skip unrelated sections, including hooks and add-ons.
-fn fields(text: &str, ddev: bool) -> Result<std::collections::HashMap<&str, &str>> {
+pub(crate) fn fields(text: &str, ddev: bool) -> Result<std::collections::HashMap<&str, &str>> {
     let mut values = std::collections::HashMap::new();
     let mut database = false;
     let mut declared = false;
@@ -152,6 +152,7 @@ pub fn init(args: &[String]) -> Result<()> {
         Err(e) => return Err(e.into()),
     };
     let mut versions = fields(&config, true)?;
+    let mut auto_settings = true;
     let mut performance = false;
     let mut https = None;
     let mut requested = None;
@@ -174,6 +175,7 @@ pub fn init(args: &[String]) -> Result<()> {
                 versions.insert("type", engine);
                 versions.insert("version", version);
             }
+            "--no-settings" => auto_settings = false,
             "--performance" => performance = true,
             "--https" => https = Some(port(iter.next().ok_or("Usage: --https PORT")?)?),
             _ if arg.starts_with('-') || positional.len() >= 2 => {
@@ -229,6 +231,12 @@ pub fn init(args: &[String]) -> Result<()> {
         contents.push_str(&stack(&versions)?.yaml());
     }
     File::create_new(CONFIG)?.write_all(contents.as_bytes())?;
+    if auto_settings
+        && root.join(&dir).join("sites/default/settings.php").is_file()
+        && let Err(error) = crate::drupal::configure(&root, &dir, stack(&versions)?.engine)
+    {
+        eprintln!("Drupal settings left for manual setup: {error}");
+    }
     println!("Created {CONFIG} for {name} ({}, port {n})", backend.name);
     Ok(())
 }
