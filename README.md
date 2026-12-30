@@ -61,6 +61,71 @@ an existing container. HTTPS is optional and requires mkcert.
 For development with Rust installed, run `cargo install --locked --path .`
 from a source checkout. The CLI embeds its runtime files.
 
+## Shared HTTPS router (opt-in)
+
+Install mkcert and trust its local CA before using HTTPS. In each new
+checkout, run:
+
+```sh
+mdev init nginx --router --performance
+mdev start
+mdev router
+```
+
+The project name becomes the hostname, e.g. `https://example.localhost:9443`.
+Use the URL printed by start. Set a unique `name` in `.mdev.yaml` if two
+projects have the same name. The router tries loopback port 443, then 9443.
+It only handles HTTPS. Direct HTTP and HTTPS ports remain available.
+Initialization picks free backend ports and saves them in the YAML. Ports
+are checked at init time and are not reserved until the container starts.
+
+The first routed start launches a native mdev process. It reads the TLS
+ClientHello to select the backend by hostname (SNI) and passes encrypted
+traffic through to the site's own TLS server. Unknown hostnames are rejected.
+There is no extra VM, root process or shared private key. Use `mdev stop`
+to unregister a site. After the last stop, the worker exits within about
+one second. Stopping containers externally does not update routes.
+
+To opt in an existing HTTPS project, add `router: true` and run `mdev start`.
+To opt out, stop it with mdev and change the setting to false. Existing
+containers keep their port bindings. If they already share 8080/8443, they
+cannot run together until recreated on separate ports. Back up databases
+first and use separate checkouts to avoid losing the originals.
+
+### Optional port 443 on macOS
+
+When macOS restricts port 443, the shared 9443 fallback works without
+administrative changes. For port-free URLs, an experimental launchd service
+can reserve 127.0.0.1:443 on behalf of one user. This requires an available
+port 443 and admin access. Stop routed projects first. Generate the plist
+as your regular user, review the username and executable, and only install
+it if the destination does not already exist.
+
+```sh
+mdev router plist > dev.mdev.router.plist
+plutil -p dev.mdev.router.plist
+sudo install -o root -g wheel -m 644 dev.mdev.router.plist /Library/LaunchDaemons/dev.mdev.router.plist
+sudo launchctl bootstrap system /Library/LaunchDaemons/dev.mdev.router.plist
+```
+
+Start a routed project and check `mdev router`. The worker runs as the
+configured user. The system keeps the socket reserved even when idle.
+To release the port, stop routed projects and remove the service you installed:
+
+```sh
+sudo launchctl bootout system /Library/LaunchDaemons/dev.mdev.router.plist
+sudo rm /Library/LaunchDaemons/dev.mdev.router.plist
+```
+
+### Measure router cost
+
+Build with `cargo build --release --locked`, stop any mdev router, then run
+`python3 tests/router.py` with OpenSSL installed. It uses two temporary TLS
+sites and an isolated HOME. It alternates 200 fresh HTTPS connections per
+path, tests unregistered hostnames, and reports peak RSS and a 30-second
+idle CPU estimate including startup and shutdown. Raw samples go to
+`target/router.json`. This isolates the proxy from Drupal and Apple Container.
+
 ## Document root
 
 For Drupal projects that serve `public/index.php`, run this from the project root:

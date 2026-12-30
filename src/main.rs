@@ -3,6 +3,7 @@ mod https;
 mod migrate;
 mod performance;
 mod project;
+mod router;
 mod runtime;
 mod stack;
 use stack::{DEFAULT, Stack};
@@ -50,6 +51,9 @@ const HELP: &str = "mdev • Drupal 11 on Apple Container
   doctor               Check Apple Container and its service
   build [server]       Build project image (default apache outside a project)
   init [port] [server] Set port and apache (default), nginx or frankenphp
+  --router             With init, allocate ports and share the native HTTPS router
+  router               List registered HTTPS routes
+  router plist         Print optional macOS loopback port 443 service definition
   --docroot DIR        With init, set the Drupal document root (default web)
   --php VERSION        Select PHP on init (8.3, 8.4, 8.5)
   --database TYPE:VER  Select MariaDB, MySQL, PostgreSQL or SQLite on init
@@ -210,11 +214,16 @@ fn start(id: &str, p: &project::Project) -> Result<()> {
             if p.performance {
                 performance::setup(id)?;
             }
-            if let Some(t) = p.https {
+            let mut public_port = p.https;
+            if p.router {
+                let port = router::register(id, p)?;
+                public_port = Some(port);
+                println!("{}", router::url(&format!("{}.localhost", p.name), port));
+            } else if let Some(t) = p.https {
                 println!("https://{}.localhost:{t}", p.name);
             }
             println!("{id} services running at http://127.0.0.1:{port}");
-            drupal::check(p, id);
+            drupal::check(p, id, public_port);
             return Ok(());
         }
         thread::sleep(Duration::from_secs(1));
@@ -273,6 +282,10 @@ fn cli() -> Result<()> {
             println!("mdev {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
+        "__router" if rest.is_empty() => return router::serve(false),
+        "__router_socket" if rest.is_empty() => return router::serve(true),
+        "router" if rest == ["plist"] => return router::plist(),
+        "router" if rest.is_empty() => return router::status(),
         "doctor" if rest.is_empty() => return runtime::doctor(),
         "build" if rest.len() <= 1 => {
             let cwd = env::current_dir()?;
@@ -306,7 +319,10 @@ fn cli() -> Result<()> {
         "migrate" => migrate::ddev(&id, &p),
         "sync" if p.performance => performance::sync(&id, true),
         "sync" => Err("This project already shares the full checkout.".into()),
-        "stop" => run(&mut container(&["stop", &id])),
+        "stop" => {
+            run(&mut container(&["stop", &id]))?;
+            router::remove(&id)
+        }
         "status" => {
             let state = if listed(&id, false)? {
                 "running"

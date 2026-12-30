@@ -22,7 +22,7 @@ def normalize_license(info):
 def package(homepage=None, asset_base=None):
     if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
         raise SystemExit("Build on an Apple Silicon Mac.")
-    subprocess.run(["cargo", "build", "--locked", "--release", "--offline",
+    subprocess.run(["cargo", "build", "--locked", "--release",
                     "--target", "aarch64-apple-darwin"], cwd=ROOT, check=True)
     binary = ROOT / "target/aarch64-apple-darwin/release/mdev"
     version = subprocess.check_output([binary, "--version"], text=True).strip().split()[1]

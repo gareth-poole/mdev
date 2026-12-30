@@ -14,6 +14,7 @@ pub struct Project {
     pub server: Server,
     pub port: u16,
     pub performance: bool,
+    pub router: bool,
     pub https: Option<u16>,
     pub name: String,
 }
@@ -88,7 +89,11 @@ pub(crate) fn fields(text: &str, ddev: bool) -> Result<std::collections::HashMap
             (true, true, "type" | "version") => k,
             (false, _, "php_version") => k,
             _ if ddev => continue,
-            (false, _, "port" | "server" | "performance" | "https" | "name" | "docroot") => k,
+            (
+                false,
+                _,
+                "port" | "server" | "performance" | "https" | "name" | "docroot" | "router",
+            ) => k,
             _ => return Err(format!("Unexpected setting: {k}").into()),
         };
         let val = v.trim();
@@ -144,6 +149,20 @@ fn docroot(root: &Path, raw: &str) -> Result<String> {
     Ok(dir.to_owned())
 }
 
+// Stable candidates reduce collisions between projects initialized before either starts.
+fn available(root: &Path, offset: u16, exclude: Option<u16>) -> Result<u16> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    root.hash(&mut hash);
+    for i in 0..256 {
+        let port = 20000 + 2 * ((hash.finish() % 12000) as u16 + i) + offset;
+        if Some(port) != exclude && std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return Ok(port);
+        }
+    }
+    Err("Cannot allocate a port for this project".into())
+}
+
 pub fn init(args: &[String]) -> Result<()> {
     let root = env::current_dir()?;
     let config = match fs::read_to_string(".ddev/config.yaml") {
@@ -154,6 +173,7 @@ pub fn init(args: &[String]) -> Result<()> {
     let mut versions = fields(&config, true)?;
     let mut auto_settings = true;
     let mut performance = false;
+    let mut router = false;
     let mut https = None;
     let mut requested = None;
     let mut positional = vec![];
@@ -175,18 +195,39 @@ pub fn init(args: &[String]) -> Result<()> {
                 versions.insert("type", engine);
                 versions.insert("version", version);
             }
+            "--router" => router = true,
             "--no-settings" => auto_settings = false,
             "--performance" => performance = true,
             "--https" => https = Some(port(iter.next().ok_or("Usage: --https PORT")?)?),
             _ if arg.starts_with('-') || positional.len() >= 2 => {
                 return Err(
-                    "Usage: mdev init [port] [server] [--docroot DIR] [--performance] [--https PORT]".into(),
+                    "Usage: mdev init [port] [server] [--docroot DIR] [--router] [--performance] [--https PORT]".into(),
                 );
             }
             _ => positional.push(arg),
         }
     }
-    let n = port(positional.first().copied().unwrap_or("8080"))?;
+    if positional.len() == 1 && server(positional[0]).is_ok() {
+        positional.insert(0, "");
+    }
+    let requested_port = positional
+        .first()
+        .copied()
+        .filter(|s| !s.is_empty())
+        .map(port)
+        .transpose()?;
+    let n = if router {
+        let http = match requested_port {
+            Some(n) => n,
+            None => available(&root, 0, https)?,
+        };
+        if https.is_none() {
+            https = Some(available(&root, 1, Some(http))?);
+        }
+        http
+    } else {
+        requested_port.unwrap_or(8080)
+    };
     if https == Some(n) {
         return Err("Choose different HTTP and HTTPS ports".into());
     }
@@ -220,6 +261,9 @@ pub fn init(args: &[String]) -> Result<()> {
     }
     if !config.is_empty() || https.is_some() {
         contents.push_str(&format!("name: {name}\n"))
+    }
+    if router {
+        contents.push_str("router: true\n");
     }
     if performance {
         contents.push_str("performance: true\n")
@@ -259,7 +303,14 @@ pub fn load(dir: &Path) -> Result<Project> {
     if https == Some(http) {
         return Err("Choose different HTTP and HTTPS ports".into());
     }
+    let router = fields.get("router").unwrap_or(&"false").parse()?;
+    if router && https.is_none() {
+        return Err(
+            "Router needs an HTTPS backend. Use mdev init --router for a new project.".into(),
+        );
+    }
     Ok(Project {
+        router,
         stack: stack(&fields)?,
         root: root.to_owned(),
         docroot: docroot(root, fields.get("docroot").unwrap_or(&"web"))?,

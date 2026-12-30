@@ -105,7 +105,7 @@ if (is_file('/usr/local/bin/mdev-boot') && is_readable(__DIR__ . '/settings.loca
     Ok(())
 }
 
-pub fn check(p: &crate::project::Project, id: &str) {
+pub fn check(p: &crate::project::Project, id: &str, public_port: Option<u16>) {
     let root = p.root.join(&p.docroot);
     if !root.join("index.php").is_file() {
         eprintln!(
@@ -131,7 +131,7 @@ pub fn check(p: &crate::project::Project, id: &str) {
         "--write-out",
         "%{http_code} %{redirect_url}",
     ]);
-    let url = if let Some(port) = p.https {
+    let url = if let Some(port) = public_port {
         curl.args([
             "--resolve",
             &format!("{}.localhost:{port}:127.0.0.1", p.name),

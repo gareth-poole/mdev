@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.mdev.router</string>
+  <key>UserName</key><string>@USER@</string>
+  <key>ProgramArguments</key>
+  <array><string>@EXE@</string><string>__router_socket</string></array>
+  <key>EnvironmentVariables</key>
+  <dict><key>HOME</key><string>@HOME@</string></dict>
+  <key>inetdCompatibility</key><dict><key>Wait</key><true/></dict>
+  <key>ThrottleInterval</key><integer>1</integer>
+  <key>Sockets</key>
+  <dict>
+    <key>https</key>
+    <dict>
+      <key>SockFamily</key><string>IPv4</string>
+      <key>SockNodeName</key><string>127.0.0.1</string>
+      <key>SockServiceName</key><string>443</string>
+      <key>SockType</key><string>stream</string>
+    </dict>
+  </dict>
+</dict>
+</plist>
